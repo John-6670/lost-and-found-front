@@ -1,4 +1,7 @@
 import { getProducts } from "./api";
+import { getAccessToken } from "./auth";
+
+const PRODUCTS_API_BASE_URL = import.meta.env.VITE_PRODUCTS_API_BASE_URL || "https://sharif-lost-found-production.up.railway.app";
 
 function normalizeCategoryName(categoryName) {
   if (!categoryName) return "other";
@@ -40,4 +43,42 @@ export async function fetchProductsAsItems() {
       : [];
 
   return products.map(mapProductToItem);
+}
+
+/**
+ * Create a new product/item
+ * @param {Object} itemData - Item data
+ * @param {string} itemData.itemName - Name of the item
+ * @param {string} itemData.description - Description/notes
+ * @param {string} itemData.type - "LOST" or "FOUND"
+ * @param {string} itemData.status - "OPEN" or "CLOSED"
+ * @param {string} itemData.reportedAt - ISO timestamp
+ * @param {string} itemData.categoryName - Category name
+ * @param {number} itemData.locationLongitude - Longitude coordinate
+ * @param {number} itemData.locationLatitude - Latitude coordinate
+ * @returns {Promise<Object>} Created product data
+ */
+export async function createProduct(itemData) {
+  const token = getAccessToken();
+  if (!token) {
+    throw new Error("Authentication required. Please log in.");
+  }
+
+  const response = await fetch(`${PRODUCTS_API_BASE_URL}/api/product`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`,
+    },
+    body: JSON.stringify(itemData),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    const errorMessage = data?.message || data?.error || "Failed to create item";
+    throw new Error(errorMessage);
+  }
+
+  return data;
 }

@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { UI_TEXT } from "../../Components/ItemUi/textFormat";
 import { THEME } from "./itemTheme";
 import FieldBlock from "../../Components/ItemUi/FieldBlock";
 import PreviewLine from "../../Components/ItemUi/PreviewLine";
+import { createProduct } from "../../services/products";
+import { useAuth } from "../../context/AuthContext";
 import "./ItemPages.css";
 
 const CATEGORY_OPTIONS = [
@@ -95,11 +98,17 @@ function Icon({ name }) {
 }
 
 export default function AddItemPage() {
+  const navigate = useNavigate();
+  const { isLoggedIn } = useAuth();
   const [type, setType] = useState("lost");
   const [name, setName] = useState("");
   const [category, setCategory] = useState("");
-  const [profile, setProfile] = useState("");
   const [notes, setNotes] = useState("");
+  const [locationLat, setLocationLat] = useState("");
+  const [locationLng, setLocationLng] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [submitSuccess, setSubmitSuccess] = useState(false);
 
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -116,9 +125,15 @@ export default function AddItemPage() {
     const e = {};
     if (!name.trim()) e.name = "نام شیء را وارد کنید.";
     if (!category) e.category = "یک دسته‌بندی انتخاب کنید.";
-    if (!profile.trim()) e.profile = "پروفایل مرتبط را وارد کنید.";
+    // Location validation (optional but if provided must be valid)
+    if (locationLat && (isNaN(Number(locationLat)) || Number(locationLat) < -90 || Number(locationLat) > 90)) {
+      e.locationLat = "عرض جغرافیایی باید بین -90 تا 90 باشد.";
+    }
+    if (locationLng && (isNaN(Number(locationLng)) || Number(locationLng) < -180 || Number(locationLng) > 180)) {
+      e.locationLng = "طول جغرافیایی باید بین -180 تا 180 باشد.";
+    }
     return e;
-  }, [name, category, profile]);
+  }, [name, category, locationLat, locationLng]);
 
   const isValid = Object.keys(errors).length === 0;
 
@@ -126,22 +141,60 @@ export default function AddItemPage() {
     e.preventDefault();
     if (!isValid) return;
 
-    const createdAt = new Date();
-    const payload = {
-      type,
-      name: name.trim(),
-      category,
-      relatedProfile: profile.trim(),
-      createdAt: createdAt.toISOString(),
-      notes: notes.trim() || null,
-    };
+    // Check authentication
+    if (!isLoggedIn) {
+      setSubmitError("لطفاً ابتدا وارد حساب کاربری خود شوید.");
+      setTimeout(() => navigate("/login"), 2000);
+      return;
+    }
 
-    console.log("Submitting new item:", payload);
+    setIsSubmitting(true);
+    setSubmitError("");
+    setSubmitSuccess(false);
 
-    setName("");
-    setCategory("");
-    setProfile("");
-    setNotes("");
+    try {
+      const reportedAt = new Date().toISOString();
+      
+      // Get category label for backend
+      const categoryLabel = CATEGORY_OPTIONS.find((c) => c.value === category)?.label || category;
+      
+      // Prepare payload matching backend API specification
+      const payload = {
+        itemName: name.trim(),
+        description: notes.trim() || "",
+        type: type.toUpperCase(), // "LOST" or "FOUND"
+        status: "OPEN",
+        reportedAt: reportedAt,
+        categoryName: categoryLabel,
+        locationLongitude: locationLng ? Number(locationLng) : 0,
+        locationLatitude: locationLat ? Number(locationLat) : 0,
+      };
+
+      console.log("Submitting new item:", payload);
+      
+      const result = await createProduct(payload);
+      console.log("Item created successfully:", result);
+      
+      setSubmitSuccess(true);
+      
+      // Reset form
+      setName("");
+      setCategory("");
+      setNotes("");
+      setLocationLat("");
+      setLocationLng("");
+      
+      // Navigate to home or items list after short delay
+      setTimeout(() => {
+        navigate("/");
+      }, 1500);
+      
+    } catch (error) {
+      console.error("Error creating item:", error);
+      setSubmitError(error.message || "خطا در ثبت شیء. لطفاً دوباره تلاش کنید.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const categoryLabel =
@@ -269,37 +322,50 @@ export default function AddItemPage() {
                 </FieldBlock>
 
                 <FieldBlock
-                  title="پروفایل مرتبط"
-                  icon={<Icon name="user" />}
-                  htmlFor="profile"
-                  hint={
-                    errors.profile
-                      ? null
-                      : "در نسخه‌های بعدی می‌توان این فیلد را از کاربر لاگین‌شده پر کرد."
-                  }
-                  error={errors.profile}
-                >
-                  <input
-                    id="profile"
-                    className={`form-control ${UI_TEXT.field.className} ${
-                      errors.profile ? "is-invalid" : ""
-                    }`}
-                    style={UI_TEXT.field.style}
-                    value={profile}
-                    onChange={(e) => setProfile(e.target.value)}
-                    placeholder="مثلاً: نام کاربری یا ایمیل"
-                    autoComplete="off"
-                  />
-                </FieldBlock>
-
-                <FieldBlock
-                  title="مکان (در محدوده دانشگاه)"
+                  title="مکان (اختیاری)"
                   icon={<Icon name="map" />}
+                  hint="می‌توانید مختصات جغرافیایی را وارد کنید. اگر خالی بماند، مقدار پیش‌فرض (0,0) ثبت می‌شود."
                 >
-                  <div className="rounded p-3 item-add__location-note" style={UI_TEXT.page.style}>
-                    <div className="fw-semibold">به‌زودی</div>
-                    <div className="text-muted">
-                      پس از اضافه شدن قابلیت نقشه، این بخش فعال خواهد شد.
+                  <div className="row g-2">
+                    <div className="col-md-6">
+                      <label htmlFor="locationLat" className="form-label small">
+                        عرض جغرافیایی (Latitude)
+                      </label>
+                      <input
+                        id="locationLat"
+                        type="text"
+                        className={`form-control ${UI_TEXT.field.className} ${
+                          errors.locationLat ? "is-invalid" : ""
+                        }`}
+                        style={UI_TEXT.field.style}
+                        value={locationLat}
+                        onChange={(e) => setLocationLat(e.target.value)}
+                        placeholder="مثلاً: 35.7023"
+                        dir="ltr"
+                      />
+                      {errors.locationLat && (
+                        <div className="text-danger small mt-1">{errors.locationLat}</div>
+                      )}
+                    </div>
+                    <div className="col-md-6">
+                      <label htmlFor="locationLng" className="form-label small">
+                        طول جغرافیایی (Longitude)
+                      </label>
+                      <input
+                        id="locationLng"
+                        type="text"
+                        className={`form-control ${UI_TEXT.field.className} ${
+                          errors.locationLng ? "is-invalid" : ""
+                        }`}
+                        style={UI_TEXT.field.style}
+                        value={locationLng}
+                        onChange={(e) => setLocationLng(e.target.value)}
+                        placeholder="مثلاً: 51.3517"
+                        dir="ltr"
+                      />
+                      {errors.locationLng && (
+                        <div className="text-danger small mt-1">{errors.locationLng}</div>
+                      )}
                     </div>
                   </div>
                 </FieldBlock>
@@ -322,23 +388,46 @@ export default function AddItemPage() {
                   />
                 </FieldBlock>
 
+                {/* Error/Success Messages */}
+                {submitError && (
+                  <div className="alert alert-danger" role="alert">
+                    ❌ {submitError}
+                  </div>
+                )}
+                {submitSuccess && (
+                  <div className="alert alert-success" role="alert">
+                    ✅ شیء با موفقیت ثبت شد! در حال انتقال به صفحه اصلی...
+                  </div>
+                )}
+
                 <div className="d-flex justify-content-center gap-2 item-add__actions">
                   <button
                     type="submit"
                     className="btn px-4 item-add__submit-btn"
-                    disabled={!isValid}
+                    disabled={!isValid || isSubmitting}
                   >
-                    ثبت شیء {typeLabel}
+                    {isSubmitting ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        در حال ثبت...
+                      </>
+                    ) : (
+                      <>ثبت شیء {typeLabel}</>
+                    )}
                   </button>
 
                   <button
                     type="button"
                     className="btn btn-outline-secondary px-4 item-add__reset-btn"
+                    disabled={isSubmitting}
                     onClick={() => {
                       setName("");
                       setCategory("");
-                      setProfile("");
                       setNotes("");
+                      setLocationLat("");
+                      setLocationLng("");
+                      setSubmitError("");
+                      setSubmitSuccess(false);
                     }}
                   >
                     پاک‌سازی
@@ -367,9 +456,14 @@ export default function AddItemPage() {
               <div className="border-top item-add__divider" />
               <PreviewLine label="دسته‌بندی" value={categoryLabel} />
               <div className="border-top item-add__divider" />
-              <PreviewLine label="پروفایل مرتبط" value={profile.trim() || "—"} />
-              <div className="border-top item-add__divider" />
-              <PreviewLine label="مکان" value="به‌زودی (قابلیت نقشه)" />
+              <PreviewLine 
+                label="مکان" 
+                value={
+                  locationLat && locationLng 
+                    ? `Lat: ${locationLat}, Lng: ${locationLng}` 
+                    : "پیش‌فرض (0, 0)"
+                } 
+              />
               <div className="border-top item-add__divider" />
               <PreviewLine label="توضیحات" value={notes.trim() || "—"} />
             </div>

@@ -29,7 +29,9 @@ function UserMenu() {
     return () => document.removeEventListener("keydown", handleEscape);
   }, []);
 
-  const name = JSON.parse(sessionStorage.getItem("user_data")).name;
+    const localData = JSON.parse(localStorage.getItem("user_data"));
+    const name = localData ? localData.name : JSON.parse(sessionStorage.getItem("user_data")).name || "کاربر";
+
   const displayName = name || "کاربر";
 
   return (
